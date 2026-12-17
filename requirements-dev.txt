@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8
+pytest-asyncio>=0.24   # lets tests `await` our async code
+respx>=0.21            # step 2+: fakes HTTP responses in tests

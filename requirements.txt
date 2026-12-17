@@ -1,0 +1,6 @@
+# Runtime dependencies. Each later step uses one or more of these.
+openai>=3.71           # step 4: OpenAI Responses API (tool calling)
+streamlit>=1.40         # step 6: web UI
+httpx>=0.27            # step 2: HTTP calls to cal.com
+python-dotenv>=1.0     # step 1: loads .env into environment variables
+tzdata>=2024.1         # step 3: timezone database for zoneinfo
