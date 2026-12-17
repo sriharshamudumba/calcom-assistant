@@ -1,5 +1,4 @@
-"""Limits enforced in code. The prompt asks the model to behave; these make sure.
-
+"""
     user text  -> check_message()  size, rate, conversation length  (no model call if blocked)
                -> is_flagged()     OpenAI moderation
     write call -> check_write()    emails, guests, notes, dates, known uids, writes per hour
@@ -19,7 +18,7 @@ import openai
 
 log = logging.getLogger(__name__)
 
-MODERATION_MODEL = "omni-moderation-latest"
+MODERATION_MODEL = "omni-moderation-latest" #To check if the users text is harmful 
 
 EMAIL_RE = re.compile(r"^[^@\s<>\"']+@[^@\s<>\"']+\.[A-Za-z]{2,}$")
 

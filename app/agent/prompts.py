@@ -1,6 +1,6 @@
 """The system prompt and the per-message context line.
 
-The system prompt never changes, so OpenAI can cache it. Anything that changes,
+OpenAI can cache it. Anything that changes,
 like the current time, goes into each user message instead.
 """
 from __future__ import annotations
