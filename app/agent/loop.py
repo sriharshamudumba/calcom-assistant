@@ -46,6 +46,9 @@ class TurnResult:
     pending: PendingAction | None = None  # set when waiting for a yes/no
 
 
+OnText = Callable[[str], None] | None  # receives reply text as it streams
+
+
 class SchedulingAgent:
     def __init__(
         self,
@@ -64,13 +67,13 @@ class SchedulingAgent:
         self._clock = clock
         self._lock = asyncio.Lock()  # one message at a time per conversation
 
-    async def chat(self, text: str) -> TurnResult:
+    async def chat(self, text: str, on_text: OnText = None) -> TurnResult:
         async with self._lock:
             text = clean(text)
             if blocked := self.guard.check_message(text):
                 return TurnResult(blocked)
             if self.pending and (answer := parse_yes_no(text)) is not None:
-                return await self._resolve(self.pending, answer)
+                return await self._resolve(self.pending, answer, on_text)
             if self.guard.limits.moderation and await is_flagged(self.llm, text):
                 return TurnResult(FLAGGED)
             if self.pending:
@@ -79,7 +82,7 @@ class SchedulingAgent:
             checkpoint = len(self.items)
             self.items.append(await self._user_message(text))
             try:
-                return await self._run(TurnResult())
+                return await self._run(TurnResult(), on_text)
             except openai.APIError as exc:
                 # Drop the half-finished turn: an unanswered function call breaks later requests.
                 del self.items[checkpoint:]
@@ -88,19 +91,19 @@ class SchedulingAgent:
                 log.warning("OpenAI API error: %r", exc)
                 return TurnResult(f"I hit an error talking to OpenAI ({type(exc).__name__}). Please try again.")
 
-    async def confirm(self, action_id: str, approve: bool) -> TurnResult:
+    async def confirm(self, action_id: str, approve: bool, on_text: OnText = None) -> TurnResult:
         """Answer a pending change by id, so an old button can't approve a newer change."""
         async with self._lock:
             if not self.pending or self.pending.id != action_id:
                 return TurnResult("There's nothing waiting for your confirmation.")
-            return await self._resolve(self.pending, approve)
+            return await self._resolve(self.pending, approve, on_text)
 
     def reset(self) -> None:
         self.items.clear()
         self.pending = None
         self.guard.reset()
 
-    async def _resolve(self, action: PendingAction, approve: bool) -> TurnResult:
+    async def _resolve(self, action: PendingAction, approve: bool, on_text: OnText) -> TurnResult:
         turn = TurnResult()
         if action.expired(self._clock()):
             self._close(action, EXPIRED)
@@ -111,7 +114,7 @@ class SchedulingAgent:
             for held in action.calls:  # in order, never concurrently: they may touch the same booking
                 self._add_output(held.call_id, await self._execute_write(held.name, held.args, turn))
         try:
-            return await self._run(turn)
+            return await self._run(turn, on_text)
         except openai.APIError as exc:
             # The calendar may have changed already, so keep the history and say so.
             log.warning("OpenAI API error after confirm: %r", exc)
@@ -127,16 +130,21 @@ class SchedulingAgent:
     def _add_output(self, call_id: str, result: ToolResult) -> None:
         self.items.append({"type": "function_call_output", "call_id": call_id, "output": result.to_json()})
 
-    async def _run(self, turn: TurnResult) -> TurnResult:
+    async def _run(self, turn: TurnResult, on_text: OnText = None) -> TurnResult:
         texts: list[str] = []
         for _ in range(MAX_STEPS):
-            response = await self._call_model()
+            response = await self._call_model(on_text)
             output = list(_get(response, "output") or [])
             self.items.extend(output)  # sent back unchanged, reasoning included
+            if _get(response, "status") == "failed":
+                texts.append("OpenAI couldn't finish that answer. Please try again.")
+                break
 
             text, refused = _message_text(output)
             if text:
                 texts.append(text)
+                if on_text:
+                    on_text("\n\n")
             if refused:
                 texts.append("Sorry, I can't help with that one.")
                 break
@@ -197,8 +205,9 @@ class SchedulingAgent:
             turn.calendar_changed = True
         return result
 
-    async def _call_model(self) -> Any:
-        return await self.llm.responses.create(
+    async def _call_model(self, on_text: OnText) -> Any:
+        """Streams the response, passing text to on_text as it arrives; returns the final response."""
+        stream = await self.llm.responses.create(
             model=self.settings.openai_model,
             instructions=SYSTEM_PROMPT,
             input=self.items,
@@ -209,7 +218,15 @@ class SchedulingAgent:
             # then comes back encrypted, and we pass it back as-is.
             store=False,
             include=["reasoning.encrypted_content"],
+            stream=True,
         )
+        final = None
+        async for event in stream:
+            if event.type == "response.output_text.delta" and on_text:
+                on_text(event.delta)
+            elif event.type in ("response.completed", "response.incomplete", "response.failed"):
+                final = event.response
+        return final
 
     async def _user_message(self, text: str) -> dict[str, Any]:
         me = await self.tools.profile()

@@ -1,14 +1,15 @@
 # Cal.com scheduling assistant
 
 Manage your cal.com calendar by chatting: book a meeting, see what's coming up,
-cancel or reschedule. Calendar changes are always shown to you first and only run
+cancel or reschedule. The chat opens with your next meeting, replies stream in as
+they're written, and calendar changes are always shown to you first and only run
 after you confirm.
 
 ```
 you:        Book a 30 min call with Ana (ana@example.com) tomorrow afternoon
 assistant:  Please confirm:
             - Book "30 min" (30 min) with Ana <ana@example.com> on Thu Dec 17, 1:00 PM
-            [Confirm] [Cancel]
+            [Confirm] [Don't change it]
 ```
 
 ## Run it
@@ -51,7 +52,7 @@ app/calcom/     client.py        async cal.com v2 client (retries, errors)
 2. The model calls tools: `list_event_types`, `find_available_slots`, `list_bookings`,
    `create_booking`, `cancel_booking`, `reschedule_booking`.
 3. Reads run right away. Changes are held: the app shows a summary and waits for
-   Confirm or Cancel, then runs exactly what you saw.
+   Confirm or Don't change it, then runs exactly what you saw.
 4. The model writes the final reply from the results.
 
 The model decides *what* to do. Python does everything that must be exact: date and
@@ -84,5 +85,11 @@ timezone math, API calls, validation and safety checks.
 
 - One cal.com account per running app, and no login: run it locally, don't expose it.
 - Conversations live in memory and are lost on restart.
-- Replies arrive whole, not streamed.
 
+## What I'd add next
+
+- **Voice input.** Record with Streamlit's `st.audio_input`, transcribe with OpenAI's
+  speech-to-text, and send the text into the same chat. Nothing else changes, because
+  the agent only ever sees text.
+- **Saved conversations.** Keep history in SQLite so a chat survives a restart.
+- **Login.** Sign in with cal.com OAuth so each user manages their own calendar.

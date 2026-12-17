@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from concurrent.futures import Future
 from typing import Any, Coroutine, TypeVar
 
 T = TypeVar("T")
@@ -17,5 +18,9 @@ class BackgroundLoop:
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
 
+    def submit(self, coro: Coroutine[Any, Any, T]) -> Future[T]:
+        """Start the coroutine and return at once; call .result() to wait for it."""
+        return asyncio.run_coroutine_threadsafe(coro, self.loop)
+
     def run(self, coro: Coroutine[Any, Any, T], timeout: float = 180) -> T:
-        return asyncio.run_coroutine_threadsafe(coro, self.loop).result(timeout)
+        return self.submit(coro).result(timeout)

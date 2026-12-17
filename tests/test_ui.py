@@ -24,8 +24,9 @@ BOOKING = {
 
 
 @pytest.fixture
-def page(settings, cal_account, monkeypatch):
-    """Returns (start the page, the scripted fake model)."""
+def page(settings, cal_account, cal_api, monkeypatch):
+    """Returns (start the page, the scripted fake model). The account has one upcoming booking."""
+    cal_api.get("/bookings").respond(json=ok([BOOKING]))
     fake = FakeOpenAI([])
     monkeypatch.setattr(config, "get_settings", lambda: settings)
     monkeypatch.setattr(openai, "AsyncOpenAI", lambda: fake)
@@ -46,12 +47,27 @@ def test_background_loop_runs_coroutines():
     assert BackgroundLoop().run(double(21)) == 42
 
 
+def test_greeting_names_the_next_meeting(page):
+    start, fake = page
+    at = start()
+    first = at.chat_message[0].markdown[0].value
+    assert first.startswith("Hi Sri. You have one meeting coming up. Next is **Sync** with Ana, ")
+    assert "Times are in America/New_York." in first and not fake.requests  # no model call
+
+
+def test_greeting_when_nothing_is_booked(page, cal_api):
+    start, _ = page
+    cal_api.get("/bookings").respond(json=ok([]))  # replaces the fixture's route
+    at = start()
+    assert at.chat_message[0].markdown[0].value.startswith("Hi Sri. Nothing is booked yet.")
+
+
 def test_chat_shows_the_reply(page):
     start, fake = page
     fake._responses += [say("Hi! How can I help?")]
     at = start()
     at.chat_input[0].set_value("hello").run()
-    assert [m.markdown[-1].value for m in at.chat_message] == ["hello", "Hi! How can I help?"]
+    assert [m.markdown[-1].value for m in at.chat_message[1:]] == ["hello", "Hi! How can I help?"]
 
 
 def test_conversation_is_kept_between_messages(page):
@@ -65,7 +81,6 @@ def test_conversation_is_kept_between_messages(page):
 
 def test_confirm_button_runs_the_held_change(page, cal_api):
     start, fake = page
-    cal_api.get("/bookings").respond(json=ok([BOOKING]))
     cancel = cal_api.post("/bookings/b1/cancel").respond(json=ok(BOOKING))
     fake._responses += [
         calls(call("r1", "list_bookings", status="upcoming")),
@@ -82,7 +97,6 @@ def test_confirm_button_runs_the_held_change(page, cal_api):
 
 def test_cancel_button_changes_nothing(page, cal_api):
     start, fake = page
-    cal_api.get("/bookings").respond(json=ok([BOOKING]))
     cancel = cal_api.post("/bookings/b1/cancel").respond(json=ok(BOOKING))
     fake._responses += [
         calls(call("r1", "list_bookings", status="upcoming")),

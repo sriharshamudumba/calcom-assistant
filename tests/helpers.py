@@ -33,7 +33,29 @@ class FakeOpenAI:
         r = self._responses.pop(0)
         if isinstance(r, Exception):
             raise r
-        return SimpleNamespace(output=r["output"], status=r.get("status", "completed"))
+        return _stream(r)
+
+
+async def _stream(r: dict):
+    """The events the agent reads from a streamed response: text deltas, then the final response."""
+    for item in r["output"]:
+        for part in item.get("content") or []:
+            if part.get("type") == "output_text":
+                yield SimpleNamespace(type="response.output_text.delta", delta=part["text"])
+    status = r.get("status", "completed")
+    response = SimpleNamespace(output=r["output"], status=status)
+    yield SimpleNamespace(type=f"response.{status}", response=response)
+
+
+async def _stream(r: dict):
+    """The events the agent reads from a streamed response: text deltas, then the final response."""
+    for item in r["output"]:
+        for part in item.get("content") or []:
+            if part.get("type") == "output_text":
+                yield SimpleNamespace(type="response.output_text.delta", delta=part["text"])
+    status = r.get("status", "completed")
+    response = SimpleNamespace(output=r["output"], status=status)
+    yield SimpleNamespace(type=f"response.{status}", response=response)
 
 
 def say(text: str) -> dict:

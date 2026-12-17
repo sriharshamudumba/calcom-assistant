@@ -298,3 +298,22 @@ async def test_messages_in_one_conversation_are_handled_one_at_a_time(settings, 
     assert (first.reply, second.reply) == ("one", "two")
     kinds = [i.get("type", i.get("role")) for i in agent.items]
     assert kinds == ["user", "message", "user", "message"]  # never interleaved
+
+async def test_reply_streams_as_it_is_written(settings, tools, cal_api):
+    cal_api.get("/bookings").respond(json=ok([]))
+    agent, _ = make_agent(
+        settings, tools, [calls(call("c1", "list_bookings", status="upcoming")), say("All clear.")]
+    )
+    streamed = []
+    turn = await agent.chat("anything on?", on_text=streamed.append)
+    assert "".join(streamed).strip() == "All clear." == turn.reply
+
+
+async def test_reply_streams_as_it_is_written(settings, tools, cal_api):
+    cal_api.get("/bookings").respond(json=ok([]))
+    agent, _ = make_agent(
+        settings, tools, [calls(call("c1", "list_bookings", status="upcoming")), say("All clear.")]
+    )
+    streamed = []
+    turn = await agent.chat("anything on?", on_text=streamed.append)
+    assert "".join(streamed).strip() == "All clear." == turn.reply
