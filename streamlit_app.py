@@ -1,4 +1,5 @@
 """The web chat: `streamlit run streamlit_app.py`."""
+import itertools
 import queue
 
 import openai
@@ -74,8 +75,11 @@ def send(user_text: str, start) -> None:
             except queue.Empty:
                 pass
 
+    pieces = stream()
     with st.chat_message("assistant"):
-        st.write_stream(stream())
+        with st.spinner("Thinking..."):  # shown until the first words arrive
+            first = next(pieces, "")
+        st.write_stream(itertools.chain([first], pieces))
     try:
         turn: TurnResult = future.result()
         messages.append({"role": "assistant", "text": turn.reply, "note": " · ".join(turn.activity)})
