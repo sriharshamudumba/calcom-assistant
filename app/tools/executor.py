@@ -6,12 +6,11 @@ import asyncio
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Awaitable, Callable
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from .. import timeutils as tu
 from ..calcom import CalComClient, CalComError
-from .schemas import TOOL_NAMES
 
 MAX_SLOTS_PER_DAY = 12
 MAX_SEARCH_DAYS = 31
@@ -43,8 +42,16 @@ class CalendarTools:
         self._event_types: list[dict[str, Any]] | None = None
         self._lock = asyncio.Lock()  # concurrent tool calls fetch the profile only once
         self._seen_bookings: dict[str, dict[str, Any]] = {}  # uid -> summary
+        # Tool name -> handler. To add a tool: a schema in schemas.py and a line here.
+        self._handlers = {
+            "list_event_types": self._list_event_types,
+            "find_available_slots": self._find_available_slots,
+            "list_bookings": self._list_bookings,
+            "create_booking": self._create_booking,
+            "cancel_booking": self._cancel_booking,
+            "reschedule_booking": self._reschedule_booking,
+        }
 
-    # ------------------------------------------------------------ user context
     async def profile(self) -> dict[str, Any]:
         if self._me is None:
             async with self._lock:
@@ -68,11 +75,10 @@ class CalendarTools:
     async def now_local(self) -> datetime:
         return tu.to_local(self._clock(), await self.timezone())
 
-    # ---------------------------------------------------------------- dispatch
     async def run(self, name: str, args: dict[str, Any]) -> ToolResult:
-        if name not in TOOL_NAMES:
+        handler = self._handlers.get(name)
+        if handler is None:
             return ToolResult({"error": f"Unknown tool: {name}"}, is_error=True)
-        handler: Callable[..., Awaitable[dict[str, Any]]] = getattr(self, f"_{name}")
         try:
             return ToolResult(await handler(**args))
         except CalComError as exc:
@@ -103,7 +109,6 @@ class CalendarTools:
             return f"Move {label} to {tu.human(tu.parse_local(args['new_start'], tz_name))}"
         return name
 
-    # ------------------------------------------------------------------- tools
     async def _list_event_types(self) -> dict[str, Any]:
         return {
             "event_types": [
@@ -259,7 +264,6 @@ class CalendarTools:
         )
         return {"rescheduled": True, "booking": self._summarize(booking, tz_name)}
 
-    # ----------------------------------------------------------------- helpers
     async def _event_type(self, event_type_id: Any) -> dict[str, Any] | None:
         try:
             wanted = int(event_type_id)

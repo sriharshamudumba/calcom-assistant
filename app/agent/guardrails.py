@@ -40,7 +40,7 @@ class Limits:
 # Fixed replies: no model call, so nothing to argue with.
 TOO_LONG = "That message is too long. Please keep it under {n} characters."
 TOO_FAST = "You're sending messages too quickly. Please wait a moment and try again."
-TOO_MANY_TURNS = "This conversation has gotten long. Type /reset to start a fresh one."
+TOO_MANY_TURNS = "This conversation has gotten long. Reload the page (or type /reset in the terminal) to start fresh."
 FLAGGED = "I can't help with that. I can help you book, view, cancel or reschedule meetings."
 
 
@@ -70,7 +70,7 @@ class Guardrails:
         return None
 
     def reset(self) -> None:
-        self._turns = 0  # rate windows stay: /reset must not dodge the rate limit
+        self._turns = 0  # rate windows stay: starting over must not dodge the rate limit
 
     def check_write(
         self, name: str, args: dict[str, Any], today: date, knows_booking: Callable[[str], bool]
